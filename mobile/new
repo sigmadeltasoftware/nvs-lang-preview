@@ -1,0 +1,65 @@
+#!/bin/sh
+# The preview supplies the host projects. nvs owns the core, contract and screens.
+set -eu
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+[ "$#" -eq 2 ] || fail "Usage: mobile/new MyApp com.example.myapp"
+export LC_ALL=C
+here=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+app=$1
+package=$2
+case "$app" in
+    ''|[!A-Za-z]*|*[!A-Za-z0-9]*) fail "Use a project name beginning with a letter and containing only letters and digits." ;;
+esac
+case "$package" in
+    *[!a-z0-9.]*|'') fail "Use a lowercase reverse-domain identifier." ;;
+esac
+printf '%s\n' "$package" | grep -Eq '^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$' || fail "Use a package such as com.example.counter."
+[ ! -e "$app" ] && [ ! -L "$app" ] || fail "$app already exists. Choose a new name."
+[ "$(nvs --version)" = "nvs 0.3.0" ] || fail "Install nvs 0.3.0 first."
+
+archive="$here/nvs-mobile-platforms-0.3.0.tar.gz"
+if command -v sha256sum >/dev/null; then
+    digest=$(sha256sum < "$archive")
+else
+    digest=$(shasum -a 256 < "$archive")
+fi
+[ "${digest%% *}" = "44d093edf8bc94745c9a1c24128cf074ffc268d5e685ecac8aff16902680ac39" ] || fail "Mobile platform archive checksum mismatch."
+
+stage=$(mktemp -d ./.nvs-app.XXXXXXXX)
+trap 'rm -r "$stage"' EXIT
+project=$stage/$app
+nvs mobile init "$project" --package "$package" --module AppCore > "$stage/init.json" || {
+    cat "$stage/init.json" >&2
+    exit 1
+}
+cat >> "$project/core/capsule.toml" <<TOML
+
+[bind]
+nvs_version = "0.3.0"
+
+[bind.kotlin]
+package = "$package"
+
+[bind.swift]
+module = "AppCore"
+runtime = "../../../platforms/runtime/swift"
+TOML
+mv "$project/README.md" "$project/CORE.md"
+mkdir "$project/platforms"
+tar -xzf "$archive" -C "$project/platforms"
+# Substitute only text templates. Never edit user files or generated bindings.
+(cd "$here/template" && find . \
+    \( -name build -type d -o -name .gradle -o -name .idea -o -name xcuserdata \) -prune -o \
+    -type f ! -name '.DS_Store' -print) > "$stage/files"
+while IFS= read -r path; do
+    mkdir -p "$project/$(dirname "$path")"
+    sed -e "s/@ID@/$package/g" -e "s/@NAME@/$app/g" "$here/template/$path" > "$project/$path"
+done < "$stage/files"
+chmod +x "$project/build"
+nvs mobile check "$project/core" --boundary AppBridge > "$stage/check.json" || {
+    cat "$stage/check.json" >&2
+    exit 1
+}
+mkdir "$app"
+cp -R "$project/." "$app/"
+printf 'Created %s. Run the following in that directory.\n\n  ./build android\n  ./build ios\n' "$app"

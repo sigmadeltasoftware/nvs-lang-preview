@@ -8,5 +8,6 @@
 - Run `nvs test CAPSULE --change=FUNCTION --digest` and inspect tried, noticed and skipped changes. Look at any surviving changes. Strengthen the test if it missed an observable defect. Report gaps explicitly.
 - Use `nvs explain --optimizations CAPSULE FUNCTION --verify` to investigate a function as a standalone entry. Omit the name to follow the program entry. Report applied, retained and unverified counts. Measure the actual executable before claiming a speedup.
 - Build executables with `nvs build CAPSULE --exe --out out`. Run the resulting program against a known input. Keep output directories separate from sources.
+- For a runnable Android or iOS starter, use [mobile/new](mobile/README.md). The bare `nvs mobile init` command scaffolds the shared code and example screens. Keep the native host projects and runtime sources with the app. Check the mobile contract and run the capsule tests separately. State which platform builds and devices you actually exercised.
 - For nvs-ion follow the [kernel build instructions](nvs-ion/README.md#build-the-nvs-assets). Run the Wasm tests after changing a kernel and exercise the browser demo after changing the renderer.
 - Summarize the rule, the change, commands actually run and any untested target. Leave publication and deployment to the maintainer.

@@ -1,0 +1,37 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+case "${1:-}" in
+    android|ios) platform=$1; shift ;;
+    *) echo "Usage: ./build android [--offline] | ./build ios" >&2; exit 2 ;;
+esac
+[ "$(nvs --version)" = "nvs 0.3.0" ] || { echo "Install nvs 0.3.0 first." >&2; exit 1; }
+# Keep the full reports available without flooding the build log.
+mkdir -p .nvs/reports
+run_nvs() {
+    report=".nvs/reports/$1.json"
+    shift
+    if ! nvs "$@" > "$report"; then
+        cat "$report" >&2
+        exit 1
+    fi
+    echo "Passed nvs $1 ($report)"
+}
+run_nvs architecture mobile check core --boundary AppBridge
+run_nvs core test core --digest
+run_nvs operations test operations --digest
+case "$platform" in
+    android)
+        gradle="$PWD/platforms/runtime/kotlin/gradlew"
+        "$gradle" -p platforms/runtime/android "$@" \
+            publishReleasePublicationToMavenRepository :kotlin:publishReleasePublicationToMavenRepository
+        "$gradle" -p android "$@" "-Pnvs.executable=$(command -v nvs)" assembleDebug
+        echo "APK: android/app/build/outputs/apk/debug/app-debug.apk"
+        ;;
+    ios)
+        run_nvs apple bind core --boundary AppBridge --target apple --slices ios-arm64-simulator --out ios/Generated/AppCore
+        xcodebuild build -quiet -project ios/App.xcodeproj -scheme App \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$PWD/ios/build" CODE_SIGNING_ALLOWED=NO
+        echo "Open ios/App.xcodeproj and run App on an iOS simulator."
+        ;;
+esac

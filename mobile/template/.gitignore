@@ -1,0 +1,13 @@
+.nvs/
+.gradle/
+.kotlin/
+.DS_Store
+local.properties
+build/
+ios/Generated/
+xcuserdata/
+*.xcuserstate
+.cxx/
+.swiftpm/
+.idea/
+*.iml

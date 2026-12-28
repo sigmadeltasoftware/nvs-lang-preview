@@ -8,7 +8,7 @@ nvs (pronounced *envious*) is a self-hosted language for code that agents write 
 
 **Mirage will be available for testing soon.** It will always remain proprietary and closed-source. It’s separate from this preview and its open-source license.
 
-[Download 0.3.0](https://github.com/sigmadeltasoftware/nvs-lang-preview/releases/tag/v0.3.0) · [Install](#install) · [Guide for agents](#guide-for-agents) · [Try nvs-ion](#try-nvs-ion) · [Tutorial](docs/tutorial.md) · [Preview limits](docs/0.3.0.md#what-the-checks-establish)
+[Download 0.3.0](https://github.com/sigmadeltasoftware/nvs-lang-preview/releases/tag/v0.3.0) · [Install](#install) · [Build a mobile app](mobile/README.md) · [Guide for agents](#guide-for-agents) · [Try nvs-ion](#try-nvs-ion) · [Tutorial](docs/tutorial.md) · [Preview limits](docs/0.3.0.md#what-the-checks-establish)
 
 ## Install
 
@@ -49,6 +49,17 @@ nvs build examples/checkout --exe --out out
 ```
 
 The first two runs print `Total due: 5499 cents`. At 5,000 cents shipping is free. Change `<` to `<=` in `total_due` and run the tests again. The test named `exactly_at_threshold` should fail. Restore `<` before rebuilding.
+
+## Generate a mobile app
+
+Create a counter app with a shared nvs core, a Jetpack Compose screen and a SwiftUI screen. From the preview repository’s `develop` branch, run the following after installing nvs 0.3.0.
+
+```sh
+./mobile/new MyApp com.example.myapp
+cd MyApp
+```
+
+Run `./build android` for a debug APK or `./build ios` for an Apple Silicon simulator build. The [mobile setup guide](mobile/README.md) covers the platform tools, running on a Pixel and adding another feature.
 
 ## Guide for agents
 

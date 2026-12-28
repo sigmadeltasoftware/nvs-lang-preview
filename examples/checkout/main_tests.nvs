@@ -1,0 +1,17 @@
+invariant shipping_waived_at_fifty {
+    "Shipping adds 500 cents below 5000 cents, and is free from 5000 cents inclusive.";
+    governs total_due;
+    proven_by below_threshold, exactly_at_threshold, above_threshold;
+}
+
+test below_threshold {
+    assert total_due(4999) == 5499;
+}
+
+test exactly_at_threshold {
+    assert total_due(5000) == 5000;
+}
+
+test above_threshold {
+    assert total_due(5001) == 5001;
+}

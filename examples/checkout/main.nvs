@@ -1,0 +1,21 @@
+pub fn total_due(subtotal: i64) -> i64 requires subtotal >= 0 ensures result >= subtotal {
+    if subtotal < 5000 { subtotal + 500 } else { subtotal }
+}
+
+fn main(args: List<Text>) -> u8 effects(io) {
+    if args.len() != 1 {
+        print("Usage: checkout SUBTOTAL_IN_CENTS");
+        return 2;
+    }
+    let Some(cents) = args[0].parse_i64() else {
+        print("Enter a nonnegative amount in cents");
+        return 2;
+    };
+    if cents < 0 {
+        print("Enter a nonnegative amount in cents");
+        return 2;
+    }
+    let due = total_due(cents);
+    print(f"Total due: {due} cents");
+    0
+}

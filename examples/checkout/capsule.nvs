@@ -1,0 +1,2 @@
+// The capsule checkout. Each `.nvs` file in this directory belongs to it.
+capsule checkout;

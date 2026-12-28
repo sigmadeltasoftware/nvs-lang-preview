@@ -8,7 +8,7 @@ nvs (pronounced *envious*) is a self-hosted language for code that agents write 
 
 **Mirage will be available for testing soon.** It will always remain proprietary and closed-source. It’s separate from this preview and its open-source license.
 
-[Install](#install) · [Guide for agents](#guide-for-agents) · [Try nvs-ion](#try-nvs-ion) · [Tutorial](docs/tutorial.md) · [Preview limits](docs/0.3.0.md#what-the-checks-establish)
+[Download 0.3.0](https://github.com/sigmadeltasoftware/nvs-lang-preview/releases/tag/v0.3.0) · [Install](#install) · [Guide for agents](#guide-for-agents) · [Try nvs-ion](#try-nvs-ion) · [Tutorial](docs/tutorial.md) · [Preview limits](docs/0.3.0.md#what-the-checks-establish)
 
 ## Install
 
@@ -33,6 +33,22 @@ nvs --version
 ```
 
 Already have the release files? Use `sh install.sh --from /path/to/release`. The installer checks the archive and executable digests and updates `$HOME/.local/bin/nvs`. Add `--no-link` to keep your current default. Keep the executable, its data files and the standard library together.
+
+## Compile the checkout example
+
+The [checkout calculator](examples/checkout/main.nvs) adds 500 cents for shipping on orders below 5,000 cents. Its [invariant and tests](examples/checkout/main_tests.nvs) cover both sides of that threshold and the exact boundary.
+
+From the repository root, try the same input in the evaluator and in a compiled executable.
+
+```sh
+nvs test examples/checkout --digest
+nvs run examples/checkout -- 4999
+nvs build examples/checkout --exe --out out
+./out/checkout 4999
+./out/checkout 5000
+```
+
+The first two runs print `Total due: 5499 cents`. At 5,000 cents shipping is free. Change `<` to `<=` in `total_due` and run the tests again. The test named `exactly_at_threshold` should fail. Restore `<` before rebuilding.
 
 ## Guide for agents
 

@@ -1,0 +1,5 @@
+# The source names an item of a dependency by the key of its line: `use shapes::area;` or `shapes::area(2)`.
+[capsule]
+names = "scoped"
+
+[dependencies]

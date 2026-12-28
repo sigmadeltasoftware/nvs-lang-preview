@@ -5,17 +5,16 @@ compiler. Each step shows a command and part of its expected output.
 
 ## 1. Install nvs
 
-Use a fresh directory and sign in to the GitHub CLI with an account that has preview access.
-The installer checks the archive and the `nvs` binary against the published digests. It puts `nvs`
-in `~/.local/share/nvs-lang/releases/<digest>/` and links `~/.local/bin/nvs` to it.
+If you already installed nvs, continue with step 2. Otherwise, run these commands in a fresh directory.
+The installer downloads the archive for your machine and checks the archive and executable against
+the published digests. It links `~/.local/bin/nvs` to the installed version.
 
 ```sh step=manual
-gh release download v0.3.0 --repo sigmadeltasoftware/nvs-lang-preview \
-    --pattern install.sh --pattern SHA256SUMS --pattern "nvs-0.3.0-*.tar.gz"
-sh install.sh --from .
+curl -fsSL https://github.com/sigmadeltasoftware/nvs-lang-preview/releases/download/v0.3.0/install.sh -o install.sh && sh install.sh
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
-If `~/.local/bin` is not on your `PATH`, add it.
+Keep the export line in your shell profile if you need it in future sessions.
 
 ## 2. Check the version
 

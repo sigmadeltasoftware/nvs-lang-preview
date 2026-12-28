@@ -125,12 +125,12 @@ This solver handles one level floor, up to 16,383 moving cuboids, friction 0.5 a
 
 ## Build the nvs assets
 
-The browser assets are included. To change the nvs code, install nvs 0.3.0 and use Bash and Node.js 22 or later. From the preview repository root, download the build adapter for your machine once. The GitHub CLI needs preview access.
+The browser assets are included. To change the nvs code, install nvs 0.3.0 and use Bash and Node.js 22 or later. From the preview repository root, download the build adapter for your machine once. The build checks its digest before use.
 
 ```sh
 mkdir -p .tools
-gh release download v0.3.0 --repo sigmadeltasoftware/nvs-lang-preview \
-  --pattern "ionmir-0.3.0-$(sh install.sh --print-target).gz" --dir .tools
+adapter="ionmir-0.3.0-$(sh install.sh --print-target).gz"
+curl -fsSL "https://github.com/sigmadeltasoftware/nvs-lang-preview/releases/download/v0.3.0/$adapter" -o ".tools/$adapter"
 cd nvs-ion
 NVS_ION_TOOLS="$PWD/../.tools" bash build.sh
 node --test physics.test.mjs wasm.test.mjs

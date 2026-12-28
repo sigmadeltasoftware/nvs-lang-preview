@@ -20,17 +20,17 @@ nvs (pronounced *envious*) is a self-hosted language for code that agents write 
 
 There is no native Windows build in this preview. On Windows x86-64, the Linux build under WSL2 is an experimental option.
 
-From a checkout of this preview, use the GitHub CLI signed in with preview access. This downloads only the archive for your machine and its checksum list.
+Clone the preview to get the examples and mobile starter. The installer uses curl to download the compiler for your machine. No GitHub account is required. If you already cloned the repository, start at `sh install.sh` in its root.
 
 ```sh
-target=$(sh install.sh --print-target)
-mkdir -p .tools
-gh release download v0.3.0 --repo sigmadeltasoftware/nvs-lang-preview \
-  --pattern "nvs-0.3.0-$target.tar.gz" --pattern SHA256SUMS --dir .tools
-sh install.sh --from .tools
+git clone https://github.com/sigmadeltasoftware/nvs-lang-preview.git
+cd nvs-lang-preview
+sh install.sh
 export PATH="$HOME/.local/bin:$PATH"
 nvs --version
 ```
+
+For just the compiler, follow the [standalone install instructions](docs/0.3.0.md#try-it). The macOS build has an ad hoc signature and has not been notarized. The Linux builds were tested in QEMU.
 
 Already have the release files? Use `sh install.sh --from /path/to/release`. The installer checks the archive and executable digests and updates `$HOME/.local/bin/nvs`. Add `--no-link` to keep your current default. Keep the executable, its data files and the standard library together.
 

@@ -1,0 +1,31 @@
+{
+  "name": "nvs-ion",
+  "version": "0.1.0",
+  "description": "A standalone WebGPU renderer with optional nvs rigid body physics",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./core": "./index.js",
+    "./three": "./three.js",
+    "./native": "./native.js",
+    "./physics": "./physics.js",
+    "./physics.wasm": "./physics.wasm"
+  },
+  "files": [
+    "*.js",
+    "*.d.ts",
+    "*.wasm",
+    "fade.plan",
+    "demo.html",
+    "scene.html",
+    "build.sh",
+    "native/*.sha256",
+    "native/*/*.{nvs,toml,mjs,sha256}",
+    "*.test.mjs"
+  ],
+  "scripts": {
+    "build": "bash build.sh",
+    "test": "node --test physics.test.mjs wasm.test.mjs"
+  },
+  "license": "MIT"
+}

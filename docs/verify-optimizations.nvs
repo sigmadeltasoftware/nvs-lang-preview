@@ -1,0 +1,29 @@
+/// The loop bounds justify the read. An arbitrary sum can still overflow.
+fn sum(xs: &List<u64>) -> u64 {
+    let mut n: u64 = 0;
+    for i in 0..xs.len() {
+        n += xs[i];
+    }
+    n
+}
+
+/// The low four bits fit after expansion. Adding one to 255 must still trap.
+fn price(x: u8) -> u8 {
+    (x & 15) * 17 + 1
+}
+
+fn read(xs: &List<u64>, i: u64) -> u64 {
+    xs[i]
+}
+
+invariant the_arithmetic_and_read_examples_keep_their_values {
+    "Each nibble below 15 gives one more than its expansion. A list sums every element and a read selects the requested one.";
+    governs sum, price, read;
+    proven_by the_last_safe_price_and_the_last_element;
+}
+
+test the_last_safe_price_and_the_last_element {
+    let xs: List<u64> = [2, 5];
+    assert price(254) == 239 && price(0) == 1;
+    assert sum(&xs) == 7 && read(&xs, 1) == 5;
+}

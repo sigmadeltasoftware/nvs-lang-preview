@@ -1,0 +1,50 @@
+capsule ion;
+
+// One resident row per integer depth in the camera window. The projected
+// height map can sample this window at any of the flight resolutions.
+const DEPTH: u32 = 1536;
+
+pub struct Update {
+    world: u32,
+    offset: u32,
+    first: u32,
+    second: u32,
+}
+
+// A cold start uses a previous origin at least DEPTH rows away.
+pub export fn update(previous: u32, tick: u32) -> Update
+    requires tick < 1048576
+{
+    let forward = tick > previous;
+    let distance = if forward { tick - previous } else { previous - tick };
+    let count = if distance < DEPTH { distance } else { DEPTH };
+    let world = if forward { tick + DEPTH - count } else { tick };
+    let offset = world % DEPTH;
+    let room = DEPTH - offset;
+    let first = if count < room { count } else { room };
+    Update { world, offset, first, second: count - first }
+}
+
+invariant resident_rows {
+    "Retain the window intersection and cover each incoming world row exactly once, splitting only at the physical wrap. An empty update stays at the current origin.";
+    governs update;
+    proven_by scroll;
+}
+
+test scroll {
+    let a = update(1536, 0);
+    assert a.world == 0 && a.offset == 0 && a.first == 1536 && a.second == 0;
+    let b = update(1534, 1540);
+    assert b.world == 3070 && b.offset == 1534 && b.first == 2 && b.second == 4;
+    let c = update(1540, 1534);
+    assert c.world == 1534 && c.offset == 1534 && c.first == 2 && c.second == 4;
+    let d = update(42, 42);
+    assert d.world == 42 && d.offset == 42 && d.first == 0 && d.second == 0;
+    let e = update(0, 3073);
+    assert e.world == 3073 && e.offset == 1 && e.first == 1535 && e.second == 1;
+    let f = update(1, 6);
+    assert f.world == 1537 && f.offset == 1 && f.first == 5 && f.second == 0;
+    let g = update(9, 6);
+    assert g.world == 6 && g.offset == 6 && g.first == 3 && g.second == 0;
+    assert fade(128) == 128;
+}

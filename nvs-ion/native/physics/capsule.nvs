@@ -1,0 +1,120 @@
+capsule physics;
+
+// Project the accumulated normal impulse. Contacts push, they never pull.
+invariant unilateral {
+    "An approaching pair exchanges momentum and a separating pair can release only its cached impulse.";
+    governs normal;
+    proven_by contact;
+}
+
+test contact {
+    assert normal(0.0, -4.0, 0.0, 0.5) == 2.0;
+    assert normal(0.0, 4.0, 0.0, 0.5) == 0.0;
+    assert normal(3.0, 4.0, 1.0, 0.5) == 1.5;
+    assert normal(1.0, 4.0, 0.0, 0.5) == 0.0;
+}
+
+fn normal(cached: f64, speed: f64, target: f64, mass: f64) -> f64 {
+    let candidate = cached + (target - speed) * mass;
+    0.5*(candidate+candidate.abs())
+}
+
+pub struct V { x: f64, y: f64, z: f64, }
+pub struct Motion { linear: V, angular: V, }
+// Symmetric inverse inertia tensor in world coordinates.
+pub struct Tensor { diagonal: V, xy: f64, xz: f64, yz: f64, }
+pub struct Body { motion: Motion, weight: f64, inertia: Tensor, arm: V, }
+pub struct Response { a: Motion, b: Motion, impulse: V, }
+
+pub fn dot(a: V, b: V) -> f64 {
+    a.x*b.x + a.y*b.y + a.z*b.z
+}
+pub fn add(a: V, b: V) -> V {
+    V { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z }
+}
+pub fn sub(a: V, b: V) -> V {
+    V { x: a.x-b.x, y: a.y-b.y, z: a.z-b.z }
+}
+pub fn scale(a: V, k: f64) -> V {
+    V { x: a.x*k, y: a.y*k, z: a.z*k }
+}
+pub fn cross(a: V, b: V) -> V {
+    V { x: a.y*b.z-a.z*b.y, y: a.z*b.x-a.x*b.z, z: a.x*b.y-a.y*b.x }
+}
+pub fn transform(t: Tensor, a: V) -> V {
+    V { x: t.diagonal.x*a.x+t.xy*a.y+t.xz*a.z,
+        y: t.xy*a.x+t.diagonal.y*a.y+t.yz*a.z,
+        z: t.xz*a.x+t.yz*a.y+t.diagonal.z*a.z }
+}
+pub fn apply_impulse(body: Body, j: V) -> Motion {
+    Motion { linear: add(body.motion.linear,scale(j,body.weight)),
+             angular: add(body.motion.angular,transform(body.inertia,cross(body.arm,j))) }
+}
+fn velocity(m: Motion, r: V) -> V {
+    add(m.linear,cross(m.angular,r))
+}
+
+// Sequential impulses in the contact frame. Project both tangent components
+// onto one Coulomb disk (mu = 0.5) after resolving the normal component.
+pub fn solve(a: Body, b: Body, n: V, u: V, v: V, mass: V, cached: V, bias: f64) -> Response {
+    let relative = sub(velocity(b.motion,b.arm),velocity(a.motion,a.arm));
+    let load = normal(cached.x,dot(relative,n),bias,mass.x);
+    let push = scale(n,load-cached.x);
+    let ma = apply_impulse(a,scale(push,-1.0));
+    let mb = apply_impulse(b,push);
+    let slip = sub(velocity(mb,b.arm),velocity(ma,a.arm));
+    let x = cached.y-dot(slip,u)*mass.y;
+    let y = cached.z-dot(slip,v)*mass.z;
+    let square = x*x+y*y;
+    let limit = 0.5*load;
+    let k = if square > limit*limit { limit/square.sqrt() } else { 1.0 };
+    let friction = add(scale(u,x*k-cached.y),scale(v,y*k-cached.z));
+    let j = add(push,friction);
+    Response { a: apply_impulse(a,scale(j,-1.0)), b: apply_impulse(b,j),
+               impulse: V { x: load, y: x*k, z: y*k } }
+}
+
+pub struct Quaternion { vector: V, w: f64, }
+pub struct Pose { position: V, orientation: Quaternion, }
+
+pub fn integrate(p: V, q: Quaternion, m: Motion, dt: f64) -> Pose {
+    let h = scale(m.angular,0.5*dt);
+    let s = q.w-dot(h,q.vector);
+    let r = add(q.vector,add(scale(h,q.w),cross(h,q.vector)));
+    let norm = (dot(r,r)+s*s).sqrt();
+    Pose { position: add(p,scale(m.linear,dt)),
+           orientation: Quaternion { vector: scale(r,1.0/norm), w: s/norm } }
+}
+
+test sliding_pair {
+    let zero = V { x: 0.0, y: 0.0, z: 0.0 };
+    let x = V { x: 1.0, y: 0.0, z: 0.0 };
+    let y = V { x: 0.0, y: 1.0, z: 0.0 };
+    let z = V { x: 0.0, y: 0.0, z: 1.0 };
+    let tensor = Tensor { diagonal: zero, xy: 0.0, xz: 0.0, yz: 0.0 };
+    let m = Motion { linear: V { x: 4.0, y: 6.0, z: 8.0 }, angular: zero };
+    let rest = Motion { linear: zero, angular: zero };
+    let a = Body { motion: m, weight: 1.0, inertia: tensor, arm: zero };
+    let b = Body { motion: rest, weight: 1.0, inertia: tensor, arm: zero };
+    let masses = V { x: 0.5, y: 0.5, z: 0.5 };
+    let hit = solve(a,b,x,y,z,masses,zero,0.0);
+    assert hit.a.linear.x == 2.0;
+    assert hit.b.linear.x == 2.0;
+    assert hit.impulse.y > 0.599 && hit.impulse.y < 0.601;
+    assert hit.impulse.z == 0.8;
+    let q = Quaternion { vector: zero, w: 1.0 };
+    let next = integrate(zero,q,hit.b,0.5);
+    assert next.position.x == 1.0;
+    assert next.orientation.w == 1.0;
+    let tilted = Quaternion { vector: scale(x,0.6), w: 0.8 };
+    let spinning = Motion { linear: hit.b.linear, angular: scale(x,2.0) };
+    let turn = integrate(zero,tilted,spinning,0.5);
+    assert turn.orientation.w > 0.447 && turn.orientation.w < 0.448;
+    assert turn.orientation.vector.x > 0.894 && turn.orientation.vector.x < 0.895;
+}
+
+invariant pose_update {
+    "Advance the post-contact velocity over the time step and preserve a unit quaternion.";
+    governs integrate;
+    proven_by sliding_pair;
+}

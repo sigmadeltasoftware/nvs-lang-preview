@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nvs-ion · Terrain flight</title>
+<style>
+  * { box-sizing:border-box }
+  body { margin:0; color:#f4f6ff; background:#060719; font:600 14px/1.3 ui-monospace, monospace }
+  canvas { position:fixed; inset:0; width:100%; height:100% }
+  header, footer { position:fixed; left:0; right:0; display:flex; align-items:center; justify-content:space-between; padding:clamp(20px,4vw,60px); gap:1rem }
+  header { top:0; background:linear-gradient(#05061dcc,transparent) }
+  footer { bottom:0; background:linear-gradient(transparent,#03041aec); padding-top:12vh }
+  h1 { margin:0; font:700 clamp(26px,3vw,54px)/1 system-ui,sans-serif; letter-spacing:-.065em }
+  svg { width:.95em; margin-right:.32em; vertical-align:baseline }
+  small { font-size:12px; color:#72ffd9; letter-spacing:.14em; text-transform:uppercase }
+  button { appearance:none; padding:12px 20px; font:inherit; border:1px solid #fff9; background:#05061d99; color:white; cursor:pointer }
+  button:focus-visible,button:hover { background:#80ffe4; color:#070921 }
+  output { text-shadow:0 1px 5px #000; font-variant-numeric:tabular-nums }
+</style>
+<canvas aria-label="Flight over a blue mountain grid at sunset"></canvas>
+<header>
+  <h1><svg viewBox="0 0 42 32" aria-hidden="true"><path fill="#77ffdd" d="M0 32 12 0h8L8 32zm12 0L24 0h8L20 32z"/><path fill="#f3ff78" d="m24 32 12-32h6L32 32z"/></svg>nvs-ion</h1>
+  <small>WebGPU</small>
+</header>
+<footer>
+  <output aria-live="off">Preparing terrain…</output>
+  <button disabled>Pause</button>
+</footer>
+<script type="module">
+  import { createRenderer } from './index.js'
+
+  const canvas = document.querySelector('canvas')
+  const button = document.querySelector('button')
+  const output = document.querySelector('output')
+  let running = !matchMedia('(prefers-reduced-motion: reduce)').matches
+  let raf, observer, time = 0, last, start, frames, samples
+  function fail(error) {
+    cancelAnimationFrame(raf)
+    observer?.disconnect()
+    button.hidden = true
+    output.textContent = 'Unable to start WebGPU. ' + (error.message ?? error)
+  }
+  try {
+    const gpu = await createRenderer(canvas, { terrain: 1024, onLost: fail })
+    function resize() {
+      const scale = Math.min(devicePixelRatio, 3840/innerWidth, 2160/innerHeight)
+      gpu.resize(Math.max(1,Math.round(innerWidth*scale)),Math.max(1,Math.round(innerHeight*scale)))
+      gpu.render(Math.floor(time*.32))
+    }
+    function animate(now) {
+      time = (time + Math.max(0, now - last)) % 3200000
+      last = now
+      samples += gpu.render(Math.floor(time*.32))
+      frames++
+      if (now - start >= 1000) {
+        output.textContent = (frames*1000/(now-start)).toFixed(1) + ' FPS · ' +
+          Math.round(samples/frames).toLocaleString('en-US') + ' samples/frame'
+        frames = samples = 0
+        start = now
+      }
+      raf = requestAnimationFrame(animate)
+    }
+    function playback() {
+      cancelAnimationFrame(raf)
+      button.textContent = running ? 'Pause' : 'Fly'
+      output.textContent = running ? '1024 × 1024' : 'Paused'
+      if (!running || document.hidden) return
+      frames = samples = 0
+      last = start = performance.now()
+      raf = requestAnimationFrame(animate)
+    }
+    resize()
+    observer = new ResizeObserver(resize)
+    observer.observe(canvas)
+    document.addEventListener('visibilitychange',playback)
+    button.disabled = false
+    button.onclick = () => { running = !running; playback() }
+    playback()
+  } catch (e) { fail(e) }
+</script>
+</html>

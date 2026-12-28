@@ -1,0 +1,5 @@
+.tools/
+.nvs/
+node_modules/
+out/
+.DS_Store

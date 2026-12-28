@@ -1,0 +1,264 @@
+fn effective(a: &Box,b: &Box,ra: V,rb: V,n: V) -> f64 {
+    let ta = cross(ra,n);
+    let tb = cross(rb,n);
+    1.0/(a.weight+b.weight+dot(ta,transform(a.tensor,ta))+dot(tb,transform(b.tensor,tb)))
+}
+
+fn body(w: &World,i: u64,p: V) -> Body {
+    Body { motion: w.state[i].motion, weight: w.boxes[i].weight,
+           inertia: w.boxes[i].tensor, arm: sub(p,w.boxes[i].center) }
+}
+fn warm(w: &mut World,i: u64,j: u64,p: V,impulse: V) {
+    let ma = apply_impulse(body(&w,i,p),scale(impulse,-1.0));
+    let mb = apply_impulse(body(&w,j,p),impulse);
+    w.state[i].motion = ma;
+    w.state[j].motion = mb;
+}
+
+// Reuse the previous frame's normal impulse only for the same supporting plane.
+fn collide(w: &mut World,i: u64,j: u64,dt: f64) {
+    let diff = sub(w.boxes[j].center,w.boxes[i].center);
+    let extent = add(w.boxes[i].extent,w.boxes[j].extent);
+    if diff.y.abs()>extent.y || diff.x.abs()>extent.x || diff.z.abs()>extent.z { return; }
+    let mut n = vec(0.0,0.0,0.0);
+    let len = manifold(&w.boxes[i],&w.boxes[j],&mut w.poly,&mut w.hits,&mut n);
+    if len == 0 { return; }
+    let u = unit(cross(n,if n.x.abs()<0.8 { vec(1.0,0.0,0.0) } else { vec(0.0,1.0,0.0) }));
+    let v = cross(n,u);
+    let size = w.state.len();
+    let capacity = w.pairs.len();
+    let prev = 1-w.bank;
+    // All pairs for j occupy one range. Search just its previous contacts,
+    // newest first, even when thousands of bodies share the same floor.
+    let previous = prev*size+j;
+    let start = w.ends[previous-1].to_u64();
+    let mut k = w.ends[previous].to_u64();
+    let mut preload = 0.0;
+    while k>start {
+        k -= 1;
+        let saved = w.cache[prev*capacity+k];
+        if saved.other==i && dot(saved.n,n)>0.995 {
+            preload = saved.load*0.95/len.to_f64();
+            break;
+        }
+    }
+    let index = w.count;
+    w.pairs[index] = Pair { a: i.to_u32(), b: j.to_u32(),
+                            start: w.points.to_u32(), end: (w.points+len).to_u32(), u, v };
+    w.cache[w.bank*capacity+index] = Support { other: i, n, load: 0.0 };
+    w.count += 1;
+    for h in 0..len {
+        let p = w.hits[h].position;
+        let ra = sub(p,w.boxes[i].center);
+        let rb = sub(p,w.boxes[j].center);
+        let mass = vec(effective(&w.boxes[i],&w.boxes[j],ra,rb,n),
+                       effective(&w.boxes[i],&w.boxes[j],ra,rb,u),
+                       effective(&w.boxes[i],&w.boxes[j],ra,rb,v));
+        let d = w.hits[h].depth;
+        let bias = if d<0.0 { d/dt } else { lower(2.0,higher(0.0,d-0.001)*0.18/dt) };
+        w.rows[w.points] = Row { p, mass, impulse: vec(preload,0.0,0.0), bias };
+        w.points += 1;
+        if preload>0.0 { warm(&mut w,i,j,p,scale(n,preload)); }
+    }
+}
+
+fn grid_floor(position: f64) -> f64 {
+    // The proof interpreter predates f64.floor. In the 32-bit grid, adding
+    // 1.5 * 2^52 rounds to a whole cell. Correct upward rounding before
+    // translating by a multiple of the hash period to unsigned coordinates.
+    let x = position*0.5;
+    let nearest = (x+6755399441055744.0)-6755399441055744.0;
+    if nearest>x { nearest-1.0 } else { nearest }
+}
+fn cell(position: f64) -> u64 {
+    (grid_floor(position)+2147483648.0).to_i64().unwrap_or(0).to_u64()
+}
+fn bucket(x: u64,y: u64,z: u64) -> u64 {
+    ((x*73856093) ^ (y*19349663) ^ (z*83492791)) & 65535
+}
+
+fn predict(s: &mut State,dt: f64,gravity: f64) -> Box {
+    s.motion.linear.y += gravity*dt;
+    orient(&s,dt)
+}
+
+fn contacts(w: &mut World,dt: f64,gravity: f64) {
+    w.bank = 1-w.bank;
+    w.count = 0;
+    w.points = 0;
+    let size = w.state.len();
+    let bank = w.bank*size;
+    w.ends[bank] = 0;
+    for i in 0..size { w.seen[i] = 0; }
+    for i in 0..w.cells.len() { w.cells[i] = 0; }
+    let mut end: u64 = 0;
+    w.boxes[0] = orient(&w.state[0],dt);
+    for i in 1..size {
+        w.boxes[i] = predict(&mut w.state[i],dt,gravity);
+        collide(&mut w,0,i,dt);
+        let id = i.to_u32();
+        let lo = sub(w.boxes[i].center,w.boxes[i].extent);
+        let hi = add(w.boxes[i].center,w.boxes[i].extent);
+        // Insert into every overlapping 2 m cell. The generation stamp removes
+        // repeated candidates, including aliases in the spatial hash.
+        for x in cell(lo.x)..cell(hi.x)+1 {
+            for y in cell(lo.y)..cell(hi.y)+1 {
+                for z in cell(lo.z)..cell(hi.z)+1 {
+                    let slot = bucket(x,y,z);
+                    let first = w.cells[slot];
+                    let mut k = first.to_u64();
+                    while k!=0 {
+                        let j = w.entries[k].body.to_u64();
+                        if j!=i && w.seen[j]!=id {
+                            w.seen[j] = id;
+                            collide(&mut w,j,i,dt);
+                        }
+                        k = w.entries[k].next.to_u64();
+                    }
+                    end += 1;
+                    w.entries[end] = Entry { body: id, next: first };
+                    w.cells[slot] = end.to_u32();
+                }
+            }
+        }
+        // The floor and grid have now emitted every pair ending at i.
+        // Equal consecutive ends represent a body without contacts.
+        w.ends[bank+i] = w.count.to_u32();
+    }
+}
+
+fn resolve(w: &mut World,index: u64,at: u64,last: bool,b: &mut Body,cb: V) {
+    let pair = w.pairs[index];
+    let n = w.cache[at].n;
+    let i = pair.a.to_u64();
+    let ca = w.boxes[i].center;
+    let mut a = body(&w,i,ca);
+    for k in pair.start.to_u64()..pair.end.to_u64() {
+        let row = w.rows[k];
+        a.arm = sub(row.p,ca);
+        b.arm = sub(row.p,cb);
+        let out = solve(a,b,n,pair.u,pair.v,row.mass,row.impulse,row.bias);
+        a.motion = out.a;
+        b.motion = out.b;
+        w.rows[k].impulse = out.impulse;
+        if last { w.cache[at].load += out.impulse.x; }
+    }
+    w.state[i].motion = a.motion;
+}
+
+// Seed the very first solve by splitting the load of stationary boxes across
+// level supports, from top to bottom. All contacts still get four iterations.
+fn seed_supports(w: &mut World,dt: f64,gravity: f64) {
+    let size = w.state.len();
+    let mut end: u64 = 0;
+    for i in 1..size { w.seed[i].load = w.state[i].mass*(-gravity)*dt; }
+    for k in 0..w.count {
+        let m = w.pairs[k];
+        let y = w.cache[w.bank*w.pairs.len()+k].n.y;
+        if y.abs()<0.9999 { continue; }
+        let top = if y>0.0 { m.b.to_u64() } else { m.a.to_u64() };
+        let base = if y>0.0 { m.a.to_u64() } else { m.b.to_u64() };
+        let a = w.boxes[top].travel;
+        let b = w.boxes[base].travel;
+        if top==0 || w.boxes[top].center.y<=w.boxes[base].center.y ||
+            dot(a,a)>0.00001 || dot(b,b)>0.00001 { continue; }
+        w.seed[base].above += 1;
+        w.seed[top].degree += 1;
+        w.links[k] = w.seed[top].first.to_u32();
+        w.seed[top].first = k+1;
+    }
+    for i in 1..size {
+        if w.seed[i].above==0 { w.seed[end].queued = i; end += 1; }
+    }
+    let mut at: u64 = 0;
+    while at<end {
+        let i = w.seed[at].queued;
+        let mut link = w.seed[i].first;
+        while link!=0 {
+            let m = w.pairs[link-1];
+            let a = m.a.to_u64();
+            let b = m.b.to_u64();
+            let j = if i==a { b } else { a };
+            let impulse = w.seed[i].load/w.seed[i].degree.to_f64();
+            w.seed[j].load += impulse;
+            if j!=0 {
+                w.seed[j].above -= 1;
+                if w.seed[j].above==0 { w.seed[end].queued = j; end += 1; }
+            }
+            let start = m.start.to_u64();
+            let end_row = m.end.to_u64();
+            let share = impulse/(end_row-start).to_f64();
+            let push = scale(w.cache[w.bank*w.pairs.len()+link-1].n,share);
+            for k in start..end_row {
+                w.rows[k].impulse.x = share;
+                let p = w.rows[k].p;
+                warm(&mut w,a,b,p,push);
+            }
+            link = w.links[link-1].to_u64();
+        }
+        at += 1;
+    }
+}
+
+// A secondary impact can change velocity after broad phase. Sweep the
+// inscribed sphere against the finite floor to limit downward travel.
+fn sweep_floor(w: &mut World,i: u64,dt: f64) {
+    let v = w.state[i].motion.linear;
+    if v.y>=0.0 { return; }
+    let h = w.boxes[i].half;
+    let radius = lower(h.x,lower(h.y,h.z));
+    let delta = sub(w.boxes[i].center,w.boxes[0].center);
+    let floor = w.boxes[0].half;
+    let gap = delta.y-floor.y-radius;
+    if gap+dt*v.y>=0.0 || delta.y<floor.y { return; }
+    let time = higher(0.0,-gap/v.y);
+    if (delta.x+time*v.x).abs()<=floor.x && (delta.z+time*v.z).abs()<=floor.z {
+        w.state[i].motion.linear.y = -higher(0.0,gap)/dt;
+    }
+}
+
+pub fn step(w: &mut World,dt: f64,gravity: f64) -> u64 {
+    contacts(&mut w,dt,gravity);
+    if w.ticks==0 { seed_supports(&mut w,dt,gravity); }
+    let bank = w.bank*w.state.len();
+    let base = w.bank*w.pairs.len();
+    // Each pair here joins j to an earlier body. Apply that body's impulse
+    // immediately. Write j once, before the next group can read it.
+    for pass in 0..4 {
+        if w.count==0 { break; }
+        let mut start: u64 = 0;
+        for j in 1..w.state.len() {
+            let end = w.ends[bank+j].to_u64();
+            if end>start {
+                let cb = w.boxes[j].center;
+                let mut b = body(&w,j,cb);
+                for k in start..end { resolve(&mut w,k,base+k,pass==3,&mut b,cb); }
+                w.state[j].motion = b.motion;
+                start = end;
+            }
+        }
+    }
+    for i in 1..w.state.len() {
+        sweep_floor(&mut w,i,dt);
+        let s = w.state[i];
+        w.state[i].pose = integrate(s.pose.position,s.pose.orientation,s.motion,dt);
+    }
+    w.ticks += 1;
+    w.points
+}
+
+invariant grid_boundaries {
+    "The grid uses half-open two-metre cells, including on the negative side of the origin.";
+    governs grid_floor;
+    proven_by signed_coordinates;
+}
+
+test signed_coordinates {
+    assert cell(-2.01) == 2147483646;
+    assert cell(-2.0) == 2147483647;
+    assert cell(-0.1) == 2147483647;
+    assert cell(0.25) == 2147483648;
+    assert cell(0.0) == 2147483648;
+    assert cell(1.99) == 2147483648;
+    assert cell(2.0) == 2147483649;
+}

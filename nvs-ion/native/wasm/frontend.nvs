@@ -1,0 +1,37 @@
+// A host enters each kernel at depth one. Let nvs establish which calls
+// need frames and which library functions the chosen entry can reach.
+capsule ionmir;
+
+pub fn main(args: List<Text>) -> u8 effects(io, fs) {
+    if args.len() != 2 { return 2; }
+    let Ok(src) = File::read(args[0]) else { return 2; };
+    let CoreRun::Clean(core) = source_core(src) else {
+        Stderr::print(f"Cannot check {args[0]}");
+        return 1;
+    };
+    let entered = match mir_entered(&core.ir, &core.code, &[args[1]], false) {
+        Ok(lib) => lib,
+        Err(why) => { Stderr::print(why); return 1; },
+    };
+    let portable = mopt_program_from(entered.program, Some(false), false);
+    // Use the shared MIR passes before selecting Wasm instructions. First
+    // expose small record helpers so reads and copies can be eliminated.
+    let mut optimized = mopt_inline_native_marked(&portable, 256).0;
+    let readers = ml_readers(&optimized.fns);
+    for k in 0..optimized.fns.len() {
+        let f = mopt_reach(&mopt_merge(&optimized.fns[k]));
+        let g = mopt_domload(&mopt_domgvn(&f), &readers);
+        optimized.fns[k] = mopt_dce(&mopt_scalars(&mopt_coalesce(&g)));
+    }
+    // Count only reachable call sites for the final inlining pass. With
+    // copies gone, larger helpers can fit the inliner's 1024 instruction cap.
+    optimized.fns = mopt_reached(optimized.fns, &entered.called, true).0;
+    let _ = mopt_inline_native_in(&mut optimized, 1024, true);
+    let program = match mopt_sound(optimized) {
+        Ok(p) => p,
+        Err(why) => { Stderr::print(why); return 1; },
+    };
+    Stdout::write(f"entry {entered.called[0]}\n");
+    for f in program.fns { Stdout::write(mir_text(&f)); }
+    0
+}

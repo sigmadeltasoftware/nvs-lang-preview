@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nvs-ion · Instanced meshes</title>
+<style>
+  body { margin:0; background:#070b17; color:#f3f5ff; font:16px/1.5 system-ui }
+  main { max-width:1100px; margin:auto; padding:6vw }
+  canvas { width:100%; height:auto; display:block; border:1px solid #293655 }
+  header,footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:1rem }
+  h1 { font-size:clamp(24px,4vw,48px); letter-spacing:-.05em; font-weight:550 }
+  button { color:inherit; border:1px solid #9bb9ee; padding:.6em 1.3em; background:none; cursor:pointer }
+  button:focus-visible,button:hover { color:#070b17; background:#9bb9ee }
+  a { color:#90f4df }
+</style>
+<main>
+<header><h1>nvs-ion / three</h1><button disabled>Pause</button></header>
+<canvas aria-label="A wave of blue cubes in a grid"></canvas>
+<footer><p role="status">Preparing the scene…</p><a href="./demo.html">Terrain demo →</a></footer>
+</main>
+<script type="importmap">{"imports":{"nvs-ion/three":"./three.js"}}</script>
+<script type="module">
+import * as T from 'nvs-ion/three'
+
+const status = document.querySelector('[role=status]')
+const button = document.querySelector('button')
+const renderer = new T.WebGPURenderer({canvas: document.querySelector('canvas'), antialias: true})
+renderer.setSize(1280,720,false)
+renderer.setClearColor(0x0b1329)
+try {
+  await renderer.init()
+  const scene = new T.Scene()
+  const camera = new T.PerspectiveCamera(42,16/9,0.1,100)
+  camera.position.set(6,7,12)
+  camera.lookAt(0,0,0)
+  const columns = 32, rows = 18
+  // Give each face a fixed shade. This works with an unlit material.
+  const geometry = new T.BoxGeometry(.31,.31,.31)
+  const faces = [[.025,.10,.41],[.025,.10,.41],[.26,.9,.95],[.04,.09,.19],[.075,.30,.87],[.075,.30,.87]]
+  const colors = faces.flatMap(rgb => [rgb,rgb,rgb,rgb].flat())
+  geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+  const boxes = new T.InstancedMesh(geometry,
+    new T.MeshBasicMaterial({vertexColors:true}),columns*rows)
+  const matrix = new T.Matrix4()
+  scene.add(boxes)
+  let running = !matchMedia('(prefers-reduced-motion: reduce)').matches
+  let previous, seconds=0
+  function draw(now) {
+    if (previous !== undefined) seconds += Math.min(.1,(now-previous)/1000)
+    previous = now
+    for (let i=0; i<boxes.count; i++) {
+      const x=(i%columns-(columns-1)/2)*.44, z=(Math.floor(i/columns)-(rows-1)/2)*.44
+      const y=.8*Math.sin(x*1.1+seconds*2)+.32*Math.cos(z*1.7-seconds)
+      boxes.setMatrixAt(i,matrix.makeTranslation(x,y,z))
+    }
+    boxes.instanceMatrix.needsUpdate=true
+    renderer.render(scene,camera)
+  }
+  async function playback() {
+    previous=undefined
+    button.textContent=running?'Pause':'Play'
+    await renderer.setAnimationLoop(running?draw:null)
+  }
+  draw(0)
+  await renderer.done()
+  status.textContent=boxes.count+' instances · '+renderer.meshStats().draws+' draw call'
+  await playback()
+  button.disabled=false
+  button.onclick=async()=>{ running=!running; await playback() }
+  addEventListener('pagehide',()=>{renderer.setAnimationLoop(null); renderer.dispose()},{once:true})
+} catch (error) {
+  status.textContent='This example needs a WebGPU browser on localhost or HTTPS. '+error.message
+}
+</script>
+</html>
